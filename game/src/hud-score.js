@@ -3,7 +3,6 @@
 // table that closes the game. Big type: every number reads at a glance.
 
 import { exploredPct } from './map-explored.js';
-import { SHIFT_EVERY_SEC, OIL_FLASK_REFILL } from './levels.js';
 
 export const VIEW = { x: 16, y: 84, w: 848, h: 620 };
 export const PANEL = { x: 880, y: 84, w: 384, h: 620 };
@@ -32,7 +31,7 @@ export function drawTopHud(ctx, g) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8fb8b2';
   ctx.font = '700 15px system-ui, sans-serif';
-  ctx.fillText(`DEPTH ${g.levelIndex + 1} / 5`, 20, 30);
+  ctx.fillText(`THE SHIFTING WALLS · DEPTH ${g.levelIndex + 1} / 5`, 20, 30);
   ctx.fillStyle = '#ffd97a';
   ctx.font = '800 27px system-ui, sans-serif';
   ctx.fillText(g.levelNameShort, 20, 64);
@@ -62,7 +61,7 @@ export function drawTopHud(ctx, g) {
 function drawMinimap(ctx, g) {
   const { maze, explored } = g;
   const mx = PANEL.x + 18, my = PANEL.y + 58;
-  const mw = PANEL.w - 36, mh = 258;
+  const mw = PANEL.w - 36, mh = 196;
   const cw = mw / maze.cols, ch = mh / maze.rows;
   const s = Math.min(cw, ch);
   const ox = mx + (mw - s * maze.cols) / 2, oy = my + (mh - s * maze.rows) / 2;
@@ -73,7 +72,7 @@ function drawMinimap(ctx, g) {
   ctx.strokeRect(mx - 6, my - 6, mw + 12, mh + 12);
   for (let y = 0; y < maze.rows; y++) for (let x = 0; x < maze.cols; x++) {
     const seen = explored.cells[y * maze.cols + x];
-    ctx.fillStyle = seen ? '#2a6b63' : '#0d1c28';
+    const mf = g.level.floor; ctx.fillStyle = seen ? `rgb(${mf[0]+30},${mf[1]+30},${mf[2]+30})` : '#0d1c28';
     ctx.fillRect(ox + x * s, oy + y * s, s, s);
     if (!seen) continue;
     const cell = maze.at(x, y);
@@ -125,7 +124,7 @@ export function drawSidePanel(ctx, g) {
   ctx.fillText('CHART · FILLS AS YOU GO', PANEL.x + 18, PANEL.y + 38);
   drawMinimap(ctx, g);
   const pct = exploredPct(g.explored);
-  let y = PANEL.y + 364;
+  let y = PANEL.y + 300;
   ctx.fillStyle = '#f5e9c8';
   ctx.font = '800 27px system-ui, sans-serif';
   const exploredLabel = `EXPLORED ${pct}%`;
@@ -135,25 +134,45 @@ export function drawSidePanel(ctx, g) {
   ctx.fillRect(barX, y - 22, PANEL.x + PANEL.w - 18 - barX, 20);
   ctx.fillStyle = '#2ee6a8';
   ctx.fillRect(barX, y - 22, (PANEL.x + PANEL.w - 18 - barX) * (pct / 100), 20);
-  y += 44;
+  y += 40;
   const shiftIn = Math.max(0, Math.ceil(g.shifter.countdown));
+  // Depth rule first: what this depth does differently, in numbers.
+  ctx.fillStyle = 'rgba(159,232,255,0.12)';
+  ctx.fillRect(PANEL.x + 12, y - 26, PANEL.w - 24, 38);
+  ctx.fillStyle = '#9fe8ff';
+  ctx.font = '800 21px system-ui, sans-serif';
+  ctx.fillText(`◆ ${g.level.rule}`, PANEL.x + 18, y);
+  y += 42;
   const lines = [
-    ['●', `Walls shift ${SHIFT_EVERY_SEC}s · next ${shiftIn}s`, '#9fe8ff'],
-    ['●', `Oil ${Math.round(g.lantern.oil)}% · flask +${OIL_FLASK_REFILL}%`, '#ffb84d'],
+    ['●', `Walls shift ${g.level.shiftEvery}s · next ${shiftIn}s`, '#9fe8ff'],
     ['●', g.keysHeld >= g.keysTotal ? 'Gate OPEN — reach the ★' : `Keys ${g.keysHeld}/${g.keysTotal} · gate locked`, '#ffd23e'],
     ['●', g.hunter ? `Warden ${g.hunterTiles} tiles · hunts chart` : 'No Warden on this depth', '#ff8a7a'],
-    ['★', 'Exit marked on the chart', '#7dff9a'],
   ];
   ctx.font = '600 22px system-ui, sans-serif';
   for (const [icon, text, color] of lines) {
     ctx.fillStyle = color;
     ctx.fillText(`${icon} ${text}`, PANEL.x + 18, y);
-    y += 36;
+    y += 34;
+  }
+  // Relics owned: the build so far, effects printed.
+  ctx.fillStyle = '#ffd97a';
+  ctx.font = '800 21px system-ui, sans-serif';
+  ctx.fillText(`RELICS ${g.relics.length}/4 · 1 of 3 per depth`, PANEL.x + 18, y + 4);
+  y += 32;
+  ctx.font = '600 20px system-ui, sans-serif';
+  if (!g.relics.length) {
+    ctx.fillStyle = '#8fb8b2';
+    ctx.fillText('Escape this depth to claim a relic', PANEL.x + 18, y);
+    y += 30;
+  }
+  for (const r of g.relicDetails) {
+    ctx.fillStyle = '#ffe9b0';
+    ctx.fillText(`✦ ${r.name} — ${r.effect}`, PANEL.x + 18, y);
+    y += 27;
   }
   ctx.fillStyle = '#8fb8b2';
-  ctx.font = '600 19px system-ui, sans-serif';
-  ctx.fillText('WASD / arrows · click: pathfind', PANEL.x + 18, PANEL.y + PANEL.h - 42);
-  ctx.fillText('M mute · R restart depth', PANEL.x + 18, PANEL.y + PANEL.h - 14);
+  ctx.font = '600 17px system-ui, sans-serif';
+  ctx.fillText('WASD / click pathfind · M mute · R restart', PANEL.x + 18, PANEL.y + PANEL.h - 12);
 }
 
 export function drawBanner(ctx, text, sub, alpha) {
@@ -175,7 +194,42 @@ export function drawBanner(ctx, text, sub, alpha) {
   ctx.textAlign = 'left';
 }
 
-export function drawResultsTable(ctx, rows, total, grade) {
+export function drawRelicChoice(ctx, g) {
+  ctx.fillStyle = '#0a1a29';
+  ctx.fillRect(0, 0, 1280, 720);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd97a';
+  ctx.font = '900 54px system-ui, sans-serif';
+  ctx.fillText('CHOOSE A RELIC', 640, 110);
+  ctx.fillStyle = '#cfe8e2';
+  ctx.font = '600 27px system-ui, sans-serif';
+  ctx.fillText(`${g.results[g.results.length - 1].name} escaped · relics stack for the depths below`, 640, 156);
+  g.relicOffer.forEach((r, i) => {
+    const x = 130 + i * 355;
+    ctx.fillStyle = 'rgba(13,32,51,0.95)';
+    ctx.fillRect(x, 220, 320, 300);
+    ctx.strokeStyle = '#ffd97a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, 220, 320, 300);
+    ctx.fillStyle = '#ffd97a';
+    ctx.font = '900 64px system-ui, sans-serif';
+    ctx.fillText('✦', x + 160, 310);
+    ctx.font = '800 30px system-ui, sans-serif';
+    ctx.fillText(r.name, x + 160, 380);
+    ctx.fillStyle = '#7dff9a';
+    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.fillText(r.effect, x + 160, 430);
+    ctx.fillStyle = '#8fb8b2';
+    ctx.font = '800 24px system-ui, sans-serif';
+    ctx.fillText(`press ${i + 1} or click`, x + 160, 492);
+  });
+  ctx.fillStyle = '#8fb8b2';
+  ctx.font = '600 23px system-ui, sans-serif';
+  ctx.fillText(`Relics carried: ${g.relics.length} / 4 · next depth waits below`, 640, 600);
+  ctx.textAlign = 'left';
+}
+
+export function drawResultsTable(ctx, rows, total, grade, relicDetails = []) {
   ctx.fillStyle = '#0a1a29';
   ctx.fillRect(0, 0, 1280, 720);
   ctx.textAlign = 'center';
@@ -185,8 +239,8 @@ export function drawResultsTable(ctx, rows, total, grade) {
   ctx.fillStyle = '#cfe8e2';
   ctx.font = '600 26px system-ui, sans-serif';
   ctx.fillText('Five depths escaped. The walls rest — for now.', 640, 124);
-  const cols = [70, 470, 600, 730, 870, 1010];
-  const heads = ['DEPTH', 'TIME', 'STEPS', 'OIL LEFT', 'CHART', 'SCORE'];
+  const cols = [70, 480, 590, 710, 830, 950, 1080];
+  const heads = ['DEPTH', 'TIME', 'STEPS', 'OIL LEFT', 'CHART', 'CAUGHT', 'SCORE'];
   ctx.font = '800 22px system-ui, sans-serif';
   heads.forEach((h, i) => {
     ctx.fillStyle = '#8fb8b2';
@@ -208,9 +262,11 @@ export function drawResultsTable(ctx, rows, total, grade) {
     ctx.fillText(String(r.steps), cols[2], y);
     ctx.fillText(`${Math.round(r.oilLeft)}%`, cols[3], y);
     ctx.fillText(`${r.exploredPct}%`, cols[4], y);
+    ctx.fillStyle = r.catches ? '#ff8a7a' : '#f5e9c8';
+    ctx.fillText(`${r.catches || 0}×`, cols[5], y);
     ctx.fillStyle = '#7dff9a';
     ctx.font = '800 28px system-ui, sans-serif';
-    ctx.fillText(r.score.total.toLocaleString('en-US'), cols[5], y);
+    ctx.fillText(r.score.total.toLocaleString('en-US'), cols[6], y);
     ctx.font = '600 26px system-ui, sans-serif';
   });
   ctx.strokeStyle = '#c9973f';
@@ -224,7 +280,12 @@ export function drawResultsTable(ctx, rows, total, grade) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#8fb8b2';
   ctx.font = '600 23px system-ui, sans-serif';
-  ctx.fillText('Score = 1200 − time×2 − steps + oil×5 + chart×3 − Warden catches×150, per depth', 640, 656);
-  ctx.fillText('Press ENTER to run the depths again', 640, 692);
+  ctx.fillText('Score = (1200 + depth×200) − time×2 − steps + oil×5 + chart×3 − catches×150', 640, 648);
+  ctx.fillStyle = '#ffe9b0';
+  ctx.font = '700 23px system-ui, sans-serif';
+  ctx.fillText(relicDetails.length ? `Relics carried: ${relicDetails.map((r) => r.name).join(' · ')}` : 'No relics carried', 640, 682);
+  ctx.fillStyle = '#8fb8b2';
+  ctx.font = '600 21px system-ui, sans-serif';
+  ctx.fillText('Press ENTER to run the depths again', 640, 710);
   ctx.textAlign = 'left';
 }
