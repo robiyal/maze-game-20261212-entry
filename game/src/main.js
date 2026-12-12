@@ -8,7 +8,8 @@ import { makeShifter, tickShifter } from './systems-shifting-walls.js';
 import { makeHunter, tickHunter, hunterDistanceTiles } from './systems-hunter.js';
 import { makeLantern, tickLantern, refillOil, loseOil, lanternRadiusCells, playerSpeedCells } from './systems-lantern-oil.js';
 import { makeExplored, revealAround, exploredPct } from './map-explored.js';
-import { drawTopHud, drawSidePanel, drawBanner, drawResultsTable, fmtTime } from './hud-score.js';
+import { drawTopHud, drawSidePanel, drawBanner, drawResultsTable, drawRelicChoice, fmtTime } from './hud-score.js';
+import { offerRelics, relicEffects, relicById } from './systems-relics.js';
 import { drawWorld, drawTitle, screenToCell } from './render.js';
 import { makeInput } from './input.js';
 import { sfx, setMuted, isMuted } from './audio-synth.js';
@@ -20,7 +21,8 @@ const seedBase = Number(params.get('seed') || 7);
 const shot = params.get('shot');
 
 const g = {
-  mode: 'title', // title | play | results
+  mode: 'title', // title | play | relic | results
+  relics: [], relicDetails: [], relicOffer: [], fx: relicEffects([]),
   levelIndex: 0,
   results: [],
   totalScore: 0,
@@ -55,14 +57,14 @@ function startDepth(index, seed) {
   g.player = { x: 0.5, y: 0.5, moving: false, stepPhase: 0, lastCell: '0,0' };
   g.explored = makeExplored(level.cols, level.rows);
   g.lantern = makeLantern();
-  g.shifter = makeShifter();
+  g.shifter = makeShifter(level.shiftEvery);
   g.hunter = null;
   g.seconds = 0;
   g.steps = 0;
   g.catches = 0;
   g.clickPath = [];
   g.particles = [];
-  revealAround(g.explored, maze, 0, 0, lanternRadiusCells(g.lantern));
+  revealAround(g.explored, maze, 0, 0, lanternRadiusCells(g.lantern, g.fx.lightMult) * g.fx.chartMult);
   if (level.hunter) {
     // The Warden wakes once you have charted a little of its maze.
     g.hunter = makeHunter(maze, g.explored.cells, level.hunterSpeed);
@@ -76,7 +78,7 @@ function startDepth(index, seed) {
 function currentDepthScore() {
   return scoreDepth({
     seconds: g.seconds, steps: g.steps, oilLeft: g.lantern.oil,
-    exploredPct: exploredPct(g.explored), catches: g.catches,
+    exploredPct: exploredPct(g.explored), catches: g.catches, depthIndex: g.levelIndex,
   }).total;
 }
 
@@ -90,9 +92,10 @@ function finishDepth() {
   const row = {
     name: g.level.name, seconds: g.seconds, steps: g.steps,
     oilLeft: g.lantern.oil, exploredPct: exploredPct(g.explored),
+    catches: g.catches,
     score: scoreDepth({
       seconds: g.seconds, steps: g.steps, oilLeft: g.lantern.oil,
-      exploredPct: exploredPct(g.explored), catches: g.catches,
+      exploredPct: exploredPct(g.explored), catches: g.catches, depthIndex: g.levelIndex,
     }),
   };
   g.results.push(row);
@@ -102,15 +105,28 @@ function finishDepth() {
     sfx.win();
   } else {
     sfx.depthClear();
-    toast(`${g.level.name} escaped in ${fmtTime(g.seconds)} · +${row.score.total}`);
-    startDepth(g.levelIndex + 1, seedBase);
+    g.relicOffer = offerRelics(g.relics, g.levelIndex);
+    g.mode = 'relic';
   }
+  updateLiveScore();
+}
+
+function chooseRelic(i) {
+  if (g.mode !== 'relic' || !g.relicOffer[i]) return;
+  const relic = g.relicOffer[i];
+  g.relics.push(relic.id);
+  g.relicDetails = g.relics.map(relicById);
+  g.fx = relicEffects(g.relics);
+  g.mode = 'play';
+  sfx.key();
+  startDepth(g.levelIndex + 1, seedBase);
+  toast(`${relic.name} claimed — ${relic.effect}`);
   updateLiveScore();
 }
 
 // Circle-vs-walls movement: try each axis, clamp against wall edges.
 function movePlayer(dx, dy, dt) {
-  const speed = playerSpeedCells(g.lantern);
+  const speed = playerSpeedCells(g.lantern, g.fx.speedMult);
   const r = 0.3;
   const tryAxis = (axis, amount) => {
     if (!amount) return;
@@ -178,7 +194,7 @@ let heartbeatT = 0;
 function tick(dt, t) {
   if (g.mode !== 'play') return;
   g.seconds += dt;
-  tickLantern(g.lantern, dt, t);
+  tickLantern(g.lantern, dt, t, g.level.oilMult * g.fx.oilDrainMult);
   const axis = input.axis();
   if (axis.x || axis.y) {
     g.clickPath = [];
@@ -192,7 +208,7 @@ function tick(dt, t) {
   } else {
     g.player.moving = false;
   }
-  revealAround(g.explored, g.maze, Math.floor(g.player.x), Math.floor(g.player.y), lanternRadiusCells(g.lantern) * 0.62);
+  revealAround(g.explored, g.maze, Math.floor(g.player.x), Math.floor(g.player.y), lanternRadiusCells(g.lantern, g.fx.lightMult) * 0.62 * g.fx.chartMult);
   const moved = tickShifter(g.shifter, g.maze, g.rng, {
     player: [Math.floor(g.player.x), Math.floor(g.player.y)],
     exit: g.exit, keys: g.keys,
@@ -234,9 +250,9 @@ function tick(dt, t) {
     if (g.hunterTiles <= 4 && heartbeatT <= 0) { heartbeatT = 0.85; sfx.heartbeat(); }
     if (caught) {
       g.catches += 1;
-      loseOil(g.lantern, HUNTER_CATCH_OIL_LOSS);
+      loseOil(g.lantern, Math.round(HUNTER_CATCH_OIL_LOSS * g.fx.catchOilMult));
       sfx.caught();
-      toast(`The Warden catches you — oil −${HUNTER_CATCH_OIL_LOSS}%, it is banished to the gate`);
+      toast(`The Warden catches you — oil −${Math.round(HUNTER_CATCH_OIL_LOSS * g.fx.catchOilMult)}%, banished to the gate`);
       g.hunter.x = g.exit[0] + 0.5;
       g.hunter.y = g.exit[1] + 0.5;
       g.hunter.path = [];
@@ -252,19 +268,20 @@ function tick(dt, t) {
 }
 
 function grade(total) {
-  if (total >= 5200) return 'S · MASTER OF WALLS';
-  if (total >= 4400) return 'A';
-  if (total >= 3600) return 'B';
-  if (total >= 2800) return 'C';
+  if (total >= 7200) return 'S · MASTER OF WALLS';
+  if (total >= 6400) return 'A';
+  if (total >= 5600) return 'B';
+  if (total >= 4800) return 'C';
   return 'D';
 }
 
 function draw(t) {
   if (g.mode === 'title') { drawTitle(ctx, t); return; }
   if (g.mode === 'results') {
-    drawResultsTable(ctx, g.results, g.totalScore, grade(g.totalScore));
+    drawResultsTable(ctx, g.results, g.totalScore, grade(g.totalScore), g.relicDetails);
     return;
   }
+  if (g.mode === 'relic') { drawRelicChoice(ctx, g); return; }
   ctx.fillStyle = '#081826';
   ctx.fillRect(0, 0, 1280, 720);
   drawWorld(ctx, g, t);
@@ -282,12 +299,18 @@ const input = makeInput(canvas, (px, py) => {
   if (g.mode !== 'play') return null;
   return screenToCell(g, px, py);
 });
-input.onPointer = () => {
+input.onPointer = (px, py) => {
   if (g.mode === 'title') startRun();
   else if (g.mode === 'results') startRun();
+  else if (g.mode === 'relic') {
+    const i = Math.floor((px - 130) / 355);
+    if (py >= 220 && py <= 520 && i >= 0 && i < 3) chooseRelic(i);
+  }
   else if (input.clickTarget) { /* handled below */ }
 };
 input.onKey = (k) => {
+  if (g.mode === 'relic' && ['1', '2', '3'].includes(k)) { chooseRelic(Number(k) - 1); return; }
+  if (g.mode === 'relic' && k === 'enter') { chooseRelic(0); return; }
   if (k === 'm') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (k === 'enter' && g.mode !== 'play') startRun();
   if (k === 'r' && g.mode === 'play') {
@@ -301,6 +324,7 @@ input.onKey = (k) => {
 function startRun() {
   g.results = [];
   g.totalScore = 0;
+  g.relics = []; g.relicDetails = []; g.relicOffer = []; g.fx = relicEffects([]);
   g.mode = 'play';
   startDepth(0, seedBase);
   sfx.click();
@@ -350,10 +374,11 @@ function stageShot(name) {
   g.mode = 'play';
   if (name === 'cover') {
     g.results = [
-      { name: LEVELS[0].name, seconds: 68, steps: 141, oilLeft: 58, exploredPct: 71, score: scoreDepth({ seconds: 68, steps: 141, oilLeft: 58, exploredPct: 71, catches: 0 }) },
-      { name: LEVELS[1].name, seconds: 96, steps: 228, oilLeft: 44, exploredPct: 66, score: scoreDepth({ seconds: 96, steps: 228, oilLeft: 44, exploredPct: 66, catches: 1 }) },
+      { name: LEVELS[0].name, seconds: 68, steps: 141, oilLeft: 58, exploredPct: 71, score: scoreDepth({ seconds: 68, steps: 141, oilLeft: 58, exploredPct: 71, catches: 0, depthIndex: 0 }) },
+      { name: LEVELS[1].name, seconds: 96, steps: 228, oilLeft: 44, exploredPct: 66, score: scoreDepth({ seconds: 96, steps: 228, oilLeft: 44, exploredPct: 66, catches: 1, depthIndex: 1 }) },
     ];
     g.totalScore = g.results.reduce((a, r) => a + r.score.total, 0);
+    g.relics = ['wick', 'ink']; g.relicDetails = g.relics.map(relicById); g.fx = relicEffects(g.relics);
     startDepth(2, seedBase);
     g.keys[0].taken = true; g.keys[1].taken = true; g.keysHeld = 2;
     stageWalk([[g.keys[0].x, g.keys[0].y], [g.keys[1].x, g.keys[1].y]]);
@@ -369,6 +394,7 @@ function stageShot(name) {
     toast('');
     g.toastT = 0;
   } else if (name === 'shift') {
+    g.relics = ['boots']; g.relicDetails = g.relics.map(relicById); g.fx = relicEffects(g.relics);
     startDepth(1, seedBase);
     g.keys[0].taken = true; g.keysHeld = 1;
     stageWalk([[g.keys[0].x, g.keys[0].y], [Math.floor(g.maze.cols * 0.5), Math.floor(g.maze.rows * 0.5)]]);
@@ -385,6 +411,7 @@ function stageShot(name) {
     spawnDust(moved);
     g.hunterTiles = hunterDistanceTiles(g.hunter, g.player) ?? 9;
   } else if (name === 'hunter') {
+    g.relics = ['wick', 'ward', 'lens']; g.relicDetails = g.relics.map(relicById); g.fx = relicEffects(g.relics);
     startDepth(3, seedBase);
     g.keys[0].taken = true; g.keys[1].taken = true; g.keysHeld = 2;
     stageWalk([[g.keys[0].x, g.keys[0].y], [Math.floor(g.maze.cols * 0.45), Math.floor(g.maze.rows * 0.55)]]);
@@ -401,7 +428,8 @@ function stageShot(name) {
       { seconds: 154, steps: 388, oilLeft: 37, exploredPct: 59, catches: 1 },
       { seconds: 196, steps: 512, oilLeft: 29, exploredPct: 57, catches: 2 },
     ];
-    g.results = staged.map((s, i) => ({ name: LEVELS[i].name, ...s, score: scoreDepth(s) }));
+    g.results = staged.map((s, i) => ({ name: LEVELS[i].name, ...s, score: scoreDepth({ ...s, depthIndex: i }) }));
+    g.relics = ['wick', 'ink', 'ward', 'boots']; g.relicDetails = g.relics.map(relicById); g.fx = relicEffects(g.relics);
     g.totalScore = g.results.reduce((a, r) => a + r.score.total, 0);
     g.mode = 'results';
   }
@@ -439,9 +467,10 @@ window.__game = {
     steps: g.steps, oil: Math.round(g.lantern.oil), keys: `${g.keysHeld}/${g.keysTotal}`,
     exploredPct: exploredPct(g.explored), hunterTiles: g.hunterTiles,
     shiftIn: Math.ceil(g.shifter.countdown), liveScore: g.liveScore,
-    player: [Math.floor(g.player.x), Math.floor(g.player.y)], exit: g.exit,
+    player: [Math.floor(g.player.x), Math.floor(g.player.y)], exit: g.exit, relics: [...g.relics],
   }),
   start: startRun,
+  chooseRelic,
   goto: (x, y) => { const p = bfsPath(g.maze, Math.floor(g.player.x), Math.floor(g.player.y), x, y); if (p) g.clickPath = p.slice(1); return !!p; },
   tick: (seconds) => { for (let i = 0; i < seconds * 20; i++) tick(0.05, i * 0.05); },
   nextTarget: () => {
