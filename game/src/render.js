@@ -23,7 +23,7 @@ export function screenToCell(g, px, py) {
 }
 
 function drawFloor(ctx, g, cam) {
-  const radius = lanternRadiusCells(g.lantern);
+  const radius = lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1);
   const x0 = Math.max(0, Math.floor(cam.cx / CELL) - 1);
   const y0 = Math.max(0, Math.floor(cam.cy / CELL) - 1);
   const x1 = Math.min(g.maze.cols - 1, x0 + Math.ceil(VIEW.w / CELL) + 2);
@@ -39,7 +39,7 @@ function drawFloor(ctx, g, cam) {
       ctx.fillRect(px, py, CELL, CELL);
       continue;
     }
-    const base = (x + y) % 2 === 0 ? [34, 96, 90] : [27, 82, 82];
+    const base = (x + y) % 2 === 0 ? g.level.floor : g.level.floorAlt;
     const bright = seen ? Math.max(0.58, 0.45 + lit * 0.9) : 0.15 + lit * 1.05;
     ctx.fillStyle = `rgb(${Math.min(255, base[0] * bright + lit * 60)},${Math.min(255, base[1] * bright + lit * 38)},${Math.min(255, base[2] * bright)})`;
     ctx.fillRect(px, py, CELL, CELL);
@@ -55,18 +55,18 @@ function drawFloor(ctx, g, cam) {
   }
 }
 
-function wallSegment(ctx, x1, y1, x2, y2, bright, hot) {
-  ctx.strokeStyle = hot ? '#7df3ff' : `rgb(${Math.round(120 * bright + 40)},${Math.round(82 * bright + 26)},${Math.round(30 * bright + 12)})`;
+function wallSegment(ctx, x1, y1, x2, y2, bright, hot, wall = [224, 170, 78]) {
+  ctx.strokeStyle = hot ? '#7df3ff' : `rgb(${Math.round(wall[0] * 0.55 * bright + 30)},${Math.round(wall[1] * 0.55 * bright + 20)},${Math.round(wall[2] * 0.55 * bright + 10)})`;
   ctx.lineWidth = hot ? 13 : 11;
   ctx.lineCap = 'square';
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  ctx.strokeStyle = hot ? '#e8fdff' : `rgb(${Math.round(224 * bright + 30)},${Math.round(170 * bright + 24)},${Math.round(78 * bright + 14)})`;
+  ctx.strokeStyle = hot ? '#e8fdff' : `rgb(${Math.min(255, Math.round(wall[0] * bright + 25))},${Math.min(255, Math.round(wall[1] * bright + 20))},${Math.min(255, Math.round(wall[2] * bright + 12))})`;
   ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(x1, y1 - 2); ctx.lineTo(x2, y2 - 2); ctx.stroke();
 }
 
 function drawWalls(ctx, g, cam) {
-  const radius = lanternRadiusCells(g.lantern);
+  const radius = lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1);
   const hot = new Set();
   if (g.shifter.anim > 0) for (const m of g.shifter.moved) hot.add(`${m.x},${m.y},${m.side}`);
   const x0 = Math.max(0, Math.floor(cam.cx / CELL) - 1);
@@ -82,15 +82,20 @@ function drawWalls(ctx, g, cam) {
     const seen = g.explored.cells[y * g.maze.cols + x];
     if (!seen && lit <= 0.02) continue;
     const bright = seen ? Math.max(0.62, 0.45 + lit * 0.9) : 0.2 + lit;
-    if (cell.walls[0]) wallSegment(ctx, px, py, px + CELL, py, bright, hot.has(`${x},${y},0`));
-    if (cell.walls[3]) wallSegment(ctx, px, py, px, py + CELL, bright, hot.has(`${x},${y},3`));
-    if (y === g.maze.rows - 1 && cell.walls[2]) wallSegment(ctx, px, py + CELL, px + CELL, py + CELL, bright, false);
-    if (x === g.maze.cols - 1 && cell.walls[1]) wallSegment(ctx, px + CELL, py, px + CELL, py + CELL, bright, false);
+    if (cell.walls[0]) wallSegment(ctx, px, py, px + CELL, py, bright, hot.has(`${x},${y},0`), g.level.wall);
+    if (cell.walls[3]) wallSegment(ctx, px, py, px, py + CELL, bright, hot.has(`${x},${y},3`), g.level.wall);
+    if (y === g.maze.rows - 1 && cell.walls[2]) wallSegment(ctx, px, py + CELL, px + CELL, py + CELL, bright, false, g.level.wall);
+    if (x === g.maze.cols - 1 && cell.walls[1]) wallSegment(ctx, px + CELL, py, px + CELL, py + CELL, bright, false, g.level.wall);
   }
 }
 
 function drawKey(ctx, px, py, t) {
   const bob = Math.sin(t * 3 + px) * 3;
+  const glow = ctx.createRadialGradient(px, py + bob, 2, px, py + bob, 34);
+  glow.addColorStop(0, 'rgba(255,210,62,0.55)');
+  glow.addColorStop(1, 'rgba(255,210,62,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(px - 34, py + bob - 34, 68, 68);
   ctx.save();
   ctx.translate(px, py + bob);
   ctx.strokeStyle = '#ffd23e';
@@ -146,6 +151,7 @@ function drawExit(ctx, g, cam, t) {
 function drawPlayer(ctx, g, cam, t) {
   const px = VIEW.x + g.player.x * CELL - cam.cx;
   const py = VIEW.y + g.player.y * CELL - cam.cy;
+  ctx.save(); ctx.translate(px, py); ctx.scale(1.3, 1.3); ctx.translate(-px, -py);
   const bob = g.player.moving ? Math.abs(Math.sin(g.player.stepPhase)) * 4 : 0;
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(px, py + 20, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
@@ -173,15 +179,17 @@ function drawPlayer(ctx, g, cam, t) {
   ctx.fillRect(lx - 7, ly - 10, 14, 20);
   ctx.fillStyle = '#ffd97a';
   ctx.fillRect(lx - 4, ly - 6, 8, 12);
+  ctx.restore();
 }
 
 function drawHunter(ctx, g, cam, t) {
   if (!g.hunter) return;
   const hx = Math.floor(g.hunter.x), hy = Math.floor(g.hunter.y);
   const dist = Math.hypot(g.hunter.x - g.player.x, g.hunter.y - g.player.y);
-  if (!g.explored.cells[hy * g.maze.cols + hx] && dist > lanternRadiusCells(g.lantern)) return;
+  if (!g.explored.cells[hy * g.maze.cols + hx] && dist > lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1)) return;
   const px = VIEW.x + g.hunter.x * CELL - cam.cx;
   const py = VIEW.y + g.hunter.y * CELL - cam.cy;
+  ctx.save(); ctx.translate(px, py); ctx.scale(1.3, 1.3); ctx.translate(-px, -py);
   const hover = Math.sin(t * 3.2) * 4;
   const glow = ctx.createRadialGradient(px, py, 4, px, py, 54);
   glow.addColorStop(0, 'rgba(255,60,60,0.4)');
@@ -212,6 +220,7 @@ function drawHunter(ctx, g, cam, t) {
   ctx.textAlign = 'center';
   ctx.fillText('WARDEN', px, py - 40 + hover);
   ctx.textAlign = 'left';
+  ctx.restore();
 }
 
 export function drawWorld(ctx, g, t) {
@@ -240,14 +249,14 @@ export function drawWorld(ctx, g, t) {
     if (k.taken) continue;
     const seen = g.explored.cells[k.y * g.maze.cols + k.x];
     const dist = Math.hypot(k.x + 0.5 - g.player.x, k.y + 0.5 - g.player.y);
-    if (!seen && dist > lanternRadiusCells(g.lantern)) continue;
+    if (!seen && dist > lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1)) continue;
     drawKey(ctx, VIEW.x + (k.x + 0.5) * CELL - cam.cx, VIEW.y + (k.y + 0.5) * CELL - cam.cy, t);
   }
   for (const f of g.flasks) {
     if (f.taken) continue;
     const seen = g.explored.cells[f.y * g.maze.cols + f.x];
     const dist = Math.hypot(f.x + 0.5 - g.player.x, f.y + 0.5 - g.player.y);
-    if (!seen && dist > lanternRadiusCells(g.lantern)) continue;
+    if (!seen && dist > lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1)) continue;
     drawFlask(ctx, VIEW.x + (f.x + 0.5) * CELL - cam.cx, VIEW.y + (f.y + 0.5) * CELL - cam.cy, t);
   }
   drawExit(ctx, g, cam, t);
@@ -264,7 +273,7 @@ export function drawWorld(ctx, g, t) {
   // Lantern darkness falloff over everything.
   const px = VIEW.x + g.player.x * CELL - cam.cx;
   const py = VIEW.y + g.player.y * CELL - cam.cy;
-  const radiusPx = lanternRadiusCells(g.lantern) * CELL;
+  const radiusPx = lanternRadiusCells(g.lantern, g.fx ? g.fx.lightMult : 1) * CELL;
   const dark = ctx.createRadialGradient(px, py, radiusPx * 0.45, px, py, radiusPx * 1.25);
   dark.addColorStop(0, 'rgba(3,8,14,0)');
   dark.addColorStop(1, 'rgba(3,8,14,0.42)');
@@ -315,10 +324,11 @@ export function drawTitle(ctx, t) {
     ['LANTERN OIL', 'Light burns down; flasks refill +30%', '#ffb84d'],
     ['CHART FILLS', 'Map inks as you go; Warden hunts mapped halls', '#2ee6a8'],
     ['KEYS & GATE', '2–4 brass keys unlock the ★ exit gate', '#ffd23e'],
-    ['TIMED & COUNTED', '5 depths · time, steps, oil, chart all score', '#7dff9a'],
+    ['DEPTH RULES + RELICS', 'Walls quicken, oil floods · choose 1 of 3 relics per depth', '#ffe9b0'],
+    ['TIMED & COUNTED', '5 depths · time, steps, oil, chart, catches all score', '#7dff9a'],
   ];
   rows.forEach(([head, body, color], i) => {
-    const y = 292 + i * 62;
+    const y = 276 + i * 56;
     ctx.fillStyle = 'rgba(13,32,51,0.92)';
     ctx.fillRect(190, y - 40, 900, 52);
     ctx.strokeStyle = color;
