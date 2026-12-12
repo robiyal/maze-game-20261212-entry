@@ -6,8 +6,8 @@
 import { bfsDistances, DIRS } from './maze-gen.js';
 import { SHIFT_EVERY_SEC } from './levels.js';
 
-export function makeShifter() {
-  return { countdown: SHIFT_EVERY_SEC, shifts: 0, anim: 0, moved: [], banner: 0 };
+export function makeShifter(everySec = SHIFT_EVERY_SEC) {
+  return { countdown: everySec, every: everySec, shifts: 0, anim: 0, moved: [], banner: 0 };
 }
 
 function setWall(maze, x, y, side, closed) {
@@ -52,7 +52,7 @@ export function tickShifter(shifter, maze, rng, guard, dt) {
   shifter.anim = Math.max(0, shifter.anim - dt);
   shifter.banner = Math.max(0, shifter.banner - dt);
   if (shifter.countdown > 0) return null;
-  shifter.countdown += SHIFT_EVERY_SEC;
+  shifter.countdown += shifter.every;
   shifter.shifts += 1;
   shifter.anim = 0.7;
   shifter.banner = 1.6;
