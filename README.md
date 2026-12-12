@@ -26,9 +26,17 @@ move every 20 seconds, by lantern light that burns down as you go.
 - **The Warden hunts only through halls you have charted.** Every cell you
   map is a road it may use; unexplored dark is the only safe country. A
   catch costs 25% oil and 150 points, and banishes it to the gate.
-- Five depths grow 15×11 → 31×21. Every run is **timed and counted**:
-  time, steps, oil left, chart % and catches all feed the score, shown
-  per depth on the results table.
+- **Each depth adds a printed rule**: the Warden wakes on depth 2, the
+  Gearworks quickens the wall clock to 15s, the flooded Sunken Vaults burn
+  oil ×1.6, and the Heart Engine shifts every 12s. Each depth has its own
+  stone and brass.
+- **Relics**: escape a depth and choose 1 of 3 relics — Ember Wick (oil
+  −30%), Brass Boots (+15% speed), Warden Ward (catch costs half oil),
+  Cartographer's Ink (chart +40%), Prism Lens (light +25%). They stack;
+  the build you carry down is yours.
+- Five depths grow 15×11 → 31×21, deeper depths pay a higher score base.
+  Every run is **timed and counted**: time, steps, oil left, chart % and
+  catches all feed the score, shown per depth on the results table.
 
 ## Files
 
@@ -38,6 +46,7 @@ move every 20 seconds, by lantern light that burns down as you go.
 - `game/src/systems-shifting-walls.js` — the 20-second wall clock
 - `game/src/systems-hunter.js` — the Warden, hunting charted halls
 - `game/src/systems-lantern-oil.js` — oil, light radius, pace
+- `game/src/systems-relics.js` — choose 1 of 3 relics per depth, stacking build
 - `game/src/map-explored.js` — the chart that fills as you go
 - `game/src/hud-score.js` — counted run HUD, chart, results table
 - `game/src/render.js` — brass panels and teal stone under lantern light
